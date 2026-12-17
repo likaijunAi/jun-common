@@ -112,7 +112,7 @@ resp.isSuccess()                     // 判断成功
 
 ### 2. 安全过滤器
 
-`jun-common-web` 提供四类可组合的安全过滤器，由 `SecurityFilterRegistration` 根据配置动态注册，支持多实例、可排序：
+`jun-common-web` 提供五类可组合的安全过滤器，由 `SecurityFilterRegistration` 根据配置动态注册，支持多实例、可排序：
 
 | 过滤器 | 说明 | 配置开关 |
 | --- | --- | --- |
@@ -120,11 +120,24 @@ resp.isSuccess()                     // 判断成功
 | `JunJwtSecurityFilter` | JWT 令牌鉴权 | `jun.web.security.jwtEnable` |
 | `JunSignatureSecurityFilter` | 签名校验（MD5/RSA） | `jun.web.security.signatureEnable` |
 | `JunCustomSecurityFilter` | 自定义规则 | `jun.web.security.customEnable` |
+| `JunRateLimitFilter` | 请求限流（令牌桶，超限返回 HTTP 429） | `jun.web.security.rateLimitEnable` |
+
+限流规则要点：
+- 每条规则可独立配置 `urlPatterns` / `excludePaths` / `order` / `name`；
+- `capacity`（桶容量，默认 60）与 `refillPerSecond`（每秒补充令牌数，默认 10）控制限流速度；
+- `keyType` 支持 `ip`（默认）、`header`（配合 `headerName`）、`user`（依赖前置鉴权 Filter 设置用户属性）；
+- `includeUri=true` 时按方法与 URI 细分桶；超限响应携带 `Retry-After`，响应体为统一 `Resp` 结构；
+- 默认使用 `DefaultRateLimitResolver`（本地令牌桶），多实例部署时各实例独立计数；
+- `refillPerSecond=0` 时本地桶不会清理未满配额，对应 key 会常驻内存，请谨慎使用；
+- 配置 `store: jun-cache` 切换为 `JunCacheRateLimitResolver`（基于 `JunCache` 的滑动窗口计数，需容器中有 `JunCache` Bean，通常为 Redis，多实例共享配额）；
+- `windowSeconds` 可指定窗口秒数，缺省按 `capacity / refillPerSecond` 推导；通过当前/上一窗口加权估算，避免固定窗口边界的 2 倍突发；
+- 可实现 `RateLimitResolver` 并注册自定义 `ResolverFactory` Bean 替换默认实现。
 
 鉴权失败默认错误码：
 - `errorNoToken`：`4011`（请登录）
 - `errorTokenExpired`：`4012`（登录已过期）
 - `errorTokenInvalid`：`4013`（登录已失效）
+- `errorRateLimit`：`4291`（请求过于频繁，请稍后再试）
 
 ### 3. 请求追踪过滤器
 
@@ -263,6 +276,7 @@ jun:
       jwt-enable: false
       signature-enable: false
       custom-enable: false
+      rate-limit-enable: true
       # 错误码可自定义
       error-no-token:
         code: 4011
@@ -273,11 +287,27 @@ jun:
       error-token-invalid:
         code: 4013
         msg: "登录已失效"
+      error-rate-limit:
+        code: 4291
+        msg: "请求过于频繁，请稍后再试"
       # 以 jwt 为例，支持配置多个实例
       jwt:
         - name: jwtFilter
           order: 1
           # secret / expire 等由具体过滤器属性决定
+      # 限流规则，支持配置多个实例
+      rate-limit:
+        - name: apiRateLimit
+          order: 0
+          url-patterns: ["/api/**"]
+          exclude-paths: ["/api/health"]
+          capacity: 60
+          refill-per-second: 10
+          key-type: ip
+          include-uri: false
+          store: local          # local（默认）或 jun-cache
+          # window-seconds: 60  # jun-cache 模式的滑动窗口秒数
+          # code / msg 可不填，使用 error-rate-limit 默认值
 ```
 
 ### 上传

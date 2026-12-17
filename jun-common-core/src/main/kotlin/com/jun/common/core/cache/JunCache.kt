@@ -20,6 +20,22 @@ interface JunCache {
     fun getLock(key: String, releaseTime: Long): Boolean
     fun releaseLock(key: String)
 
+    /**
+     * 原子递增，默认基于锁实现；支持 Redis 的实现可覆盖为 INCRBY。
+     */
+    fun increment(key: String, delta: Long = 1L, expireSeconds: Long? = null): Long? {
+        val lockKey = "$key:__lock"
+        if (!getLock(lockKey, 5L)) return null
+        return try {
+            val current = getObject<Long>(key, Long::class.java) ?: 0L
+            val next = current + delta
+            setObject(key, next, expireSeconds)
+            next
+        } finally {
+            releaseLock(lockKey)
+        }
+    }
+
     fun <T> getObject(cacheKey: JunCacheKey, key: String, type: Type): T? {
         return getObject(cacheKey.key(key), type)
     }

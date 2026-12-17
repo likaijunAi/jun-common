@@ -4,6 +4,7 @@ import com.jun.common.web.config.JunWebSecurityProperties
 import com.jun.common.web.filter.JunBasicSecurityFilter
 import com.jun.common.web.filter.JunCustomSecurityFilter
 import com.jun.common.web.filter.JunJwtSecurityFilter
+import com.jun.common.web.filter.JunRateLimitFilter
 import com.jun.common.web.filter.JunSignatureSecurityFilter
 import com.jun.common.web.resolver.ResolverManager
 import org.springframework.beans.factory.config.BeanFactoryPostProcessor
@@ -35,6 +36,18 @@ class SecurityFilterRegistration :
         val webProperties = Binder.get(env).bind("jun.web.security", JunWebSecurityProperties::class.java).orElse(null)
 
         val resolverManager = ResolverManager()
+        if (webProperties?.rateLimitEnable == true) {
+            webProperties.rateLimit?.forEachIndexed { index, prop ->
+                val registration = FilterRegistrationBean<JunRateLimitFilter>()
+                registration.filter = JunRateLimitFilter(resolverManager, webProperties, prop)
+                registration.addUrlPatterns("/*")
+                registration.order = (Ordered.HIGHEST_PRECEDENCE + (prop.order ?: 0))
+
+                val beanName = prop.name ?: "rateLimitFilterReg$index"
+                registration.setName(beanName)
+                beanFactory.registerSingleton(beanName, registration)
+            }
+        }
         if (webProperties?.basicEnable == true) {
             webProperties.basic?.forEachIndexed { index, prop ->
                 val registration = FilterRegistrationBean<JunBasicSecurityFilter>()

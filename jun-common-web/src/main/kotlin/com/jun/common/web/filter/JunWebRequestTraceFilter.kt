@@ -26,7 +26,6 @@ class JunWebRequestTraceFilter(private val properties: JunWebTraceProperties) : 
         const val VERIFY_USER_ID = "JunServerWebExchangeUtils.verifierUserId"
         const val VERIFY_DEF_ID = "JunServerWebExchangeUtils.verifierDefId"
         const val VERIFY_DEF_TYPE = "JunServerWebExchangeUtils.verifierDefType"
-        const val VERIFY_JWT_PAYLOAD = "JunServerWebExchangeUtils.jwt.payload"
         const val CACHED_REQUEST_BODY_ATTR = "cachedRequestBody"
         const val CACHED_REQUEST_IP_ATTR = "cachedRequestIp"
         const val AUTHORIZATION = "Authorization"

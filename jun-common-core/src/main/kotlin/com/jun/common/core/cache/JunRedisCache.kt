@@ -64,4 +64,12 @@ class JunRedisCache(private var redisTemplate: JunJsonRedisTemplate) : JunCache 
         redisTemplate.delete(key)
     }
 
+    override fun increment(key: String, delta: Long, expireSeconds: Long?): Long? {
+        val value = redisTemplate.opsForValue().increment(key, delta) ?: return null
+        if (expireSeconds != null && expireSeconds > 0 && redisTemplate.getExpire(key, TimeUnit.SECONDS) < 0L) {
+            redisTemplate.expire(key, expireSeconds, TimeUnit.SECONDS)
+        }
+        return value
+    }
+
 }
