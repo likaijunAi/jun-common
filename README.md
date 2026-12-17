@@ -133,11 +133,17 @@ resp.isSuccess()                     // 判断成功
 - `windowSeconds` 可指定窗口秒数，缺省按 `capacity / refillPerSecond` 推导；通过当前/上一窗口加权估算，避免固定窗口边界的 2 倍突发；
 - 可实现 `RateLimitResolver` 并注册自定义 `ResolverFactory` Bean 替换默认实现。
 
+黑名单机制：
+- 配置 `blacklist.enable=true` 后，限流命中会调用 `BlacklistManager.record`，由规则决定是否将 key 加入黑名单；黑名单中的 key 直接返回 429。
+- 规则项 `threshold`（违规次数）/ `windowSeconds`（统计窗口）/ `banSeconds`（封禁时长）按顺序匹配，首条命中生效。
+- `blacklist.store: jun-cache` 可让违规计数与封禁标记多实例共享；也可实现 `BlacklistManager` 并注册 `ResolverFactory` Bean 自定义规则。
+
 鉴权失败默认错误码：
 - `errorNoToken`：`4011`（请登录）
 - `errorTokenExpired`：`4012`（登录已过期）
 - `errorTokenInvalid`：`4013`（登录已失效）
 - `errorRateLimit`：`4291`（请求过于频繁，请稍后再试）
+- `errorBlacklist`：`4292`（访问已被限制，请稍后再试）
 
 ### 3. 请求追踪过滤器
 
@@ -308,6 +314,14 @@ jun:
           store: local          # local（默认）或 jun-cache
           # window-seconds: 60  # jun-cache 模式的滑动窗口秒数
           # code / msg 可不填，使用 error-rate-limit 默认值
+          blacklist:
+            enable: true
+            store: local          # local（默认）或 jun-cache
+            rules:
+              - name: frequent
+                threshold: 5
+                window-seconds: 60
+                ban-seconds: 300
 ```
 
 ### 上传

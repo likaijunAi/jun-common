@@ -55,6 +55,11 @@ open class JunRateLimitProperties : JunSecurityProperties() {
      */
     var windowSeconds: Long? = null
 
+    /**
+     * 黑名单配置，默认关闭。
+     */
+    var blacklist: JunBlacklistProperties = JunBlacklistProperties()
+
     enum class KeyType {
         IP, HEADER, USER
     }

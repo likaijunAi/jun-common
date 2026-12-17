@@ -4,6 +4,7 @@ import com.jun.common.core.web.GsonFactory
 import com.jun.common.core.web.Resp
 import com.jun.common.web.config.JunRateLimitProperties
 import com.jun.common.web.config.JunWebSecurityProperties
+import com.jun.common.web.resolver.BlacklistManager
 import com.jun.common.web.resolver.RateLimitResolver
 import com.jun.common.web.resolver.ResolverManager
 import jakarta.servlet.FilterChain
@@ -12,7 +13,7 @@ import jakarta.servlet.http.HttpServletResponse
 import org.slf4j.LoggerFactory
 
 /**
- * 请求限流 Filter，通过 RateLimitResolver 判定，超限时返回 HTTP 429。
+ * 请求限流 Filter，通过 RateLimitResolver 判定，超限时返回 HTTP 429；命中黑名单时直接拦截。
  *
  * @author leolee
  * https://github.com/likaijunAi
@@ -26,6 +27,8 @@ class JunRateLimitFilter(
 
     private val log = LoggerFactory.getLogger(this::class.java)
     private var resolver: RateLimitResolver? = null
+    private var blacklistManager: BlacklistManager? = null
+    private var blacklistResolved = false
 
     override fun doFilterInternal(
         request: HttpServletRequest,
@@ -53,14 +56,35 @@ class JunRateLimitFilter(
         }
 
         val key = resolveKey(request)
+        val manager = blacklistManager()
+        if (manager != null) {
+            val check = manager.check(key)
+            if (check.blocked) {
+                log.warn("Request blocked by blacklist, key={}, method={}, uri={}", key, request.method, requestUri)
+                rejectBlacklist(response, check.retryAfterSeconds)
+                return
+            }
+        }
+
         val result = currentResolver.acquire(key)
         if (!result.allowed) {
             log.warn("Rate limit exceeded, key={}, method={}, uri={}", key, request.method, requestUri)
+            manager?.record(key)
             reject(response, result.retryAfterSeconds)
             return
         }
 
         filterChain.doFilter(request, response)
+    }
+
+    private fun blacklistManager(): BlacklistManager? {
+        val config = rateLimitProperties.blacklist
+        if (!config.enable) return null
+        if (!blacklistResolved) {
+            blacklistManager = resolverManager.createResolver(config) as? BlacklistManager
+            blacklistResolved = true
+        }
+        return blacklistManager
     }
 
     private fun resolveKey(request: HttpServletRequest): String {
@@ -87,9 +111,20 @@ class JunRateLimitFilter(
 
     private fun reject(response: HttpServletResponse, retryAfterSeconds: Long) {
         val error = securityProperties.errorRateLimit
-        val code = rateLimitProperties.code ?: error.code
-        val msg = rateLimitProperties.msg ?: error.msg
+        writeError(
+            response,
+            rateLimitProperties.code ?: error.code,
+            rateLimitProperties.msg ?: error.msg,
+            retryAfterSeconds
+        )
+    }
 
+    private fun rejectBlacklist(response: HttpServletResponse, retryAfterSeconds: Long) {
+        val error = securityProperties.errorBlacklist
+        writeError(response, error.code, error.msg, retryAfterSeconds)
+    }
+
+    private fun writeError(response: HttpServletResponse, code: Int, msg: String?, retryAfterSeconds: Long) {
         response.status = 429
         response.contentType = "application/json;charset=UTF-8"
         if (retryAfterSeconds > 0) {
